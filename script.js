@@ -7,7 +7,7 @@ import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 /* =========================================
-   BETACAD - DIMENSIONS
+   BETACAD DIMENSIONS
 ========================================= */
 
 const PITCH = 12.7;
@@ -20,30 +20,20 @@ const SHAFT_SIZE = 3.18;
 const $ = id => document.getElementById(id);
 
 const viewport = $("viewport");
+
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-
-let selected = null;
-let currentTool = "select";
-let activeCategory = "All";
-let snapEnabled = true;
-let gridVisible = true;
-let nextId = 1;
-let history = [];
-let future = [];
-let restoring = false;
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color("#11151b");
-
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 10000);
-camera.position.set(125, 105, 145);
-
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(viewport.clientWidth, viewport.clientHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 viewport.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#11151b");
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 10000);
+camera.position.set(125, 105, 145);
 
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
@@ -63,7 +53,6 @@ fillLight.position.set(-120, 90, -100);
 scene.add(fillLight);
 
 const grid = new THREE.GridHelper(PITCH * 80, 80, 0x71809a, 0x303744);
-grid.position.y = 0;
 scene.add(grid);
 
 const axes = new THREE.AxesHelper(65);
@@ -79,8 +68,21 @@ transform.setSpace("world");
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const selectable = [];
-
 const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+let selected = null;
+let currentTool = "select";
+let activeCategory = "All";
+let snapEnabled = true;
+let gridVisible = true;
+let nextId = 1;
+let history = [];
+let future = [];
+let restoring = false;
+
+/* =========================================
+   TRANSFORM CONTROLS
+========================================= */
 
 transform.addEventListener("dragging-changed", event => {
   orbit.enabled = !event.value;
@@ -115,24 +117,19 @@ const partDefinitions = [
   { name: "1x8 Beam", category: "Structure", type: "beam", width: 1, length: 8, icon: "▬" },
   { name: "1x10 Beam", category: "Structure", type: "beam", width: 1, length: 10, icon: "▬" },
   { name: "1x12 Beam", category: "Structure", type: "beam", width: 1, length: 12, icon: "▬" },
-
   { name: "2x2 Beam", category: "Structure", type: "beam", width: 2, length: 2, icon: "▰" },
   { name: "2x4 Beam", category: "Structure", type: "beam", width: 2, length: 4, icon: "▰" },
   { name: "2x6 Beam", category: "Structure", type: "beam", width: 2, length: 6, icon: "▰" },
   { name: "2x8 Beam", category: "Structure", type: "beam", width: 2, length: 8, icon: "▰" },
-
   { name: "3x3 Plate", category: "Structure", type: "plate", width: 3, length: 3, icon: "▦" },
   { name: "4x4 Plate", category: "Structure", type: "plate", width: 4, length: 4, icon: "▦" },
   { name: "4x8 Plate", category: "Structure", type: "plate", width: 4, length: 8, icon: "▦" },
-
   { name: "Connector Pin", category: "Hardware", type: "pin", icon: "●" },
   { name: "Square Axle", category: "Hardware", type: "axle", length: 4, icon: "╋" },
-
   { name: "12 Tooth Gear", category: "Motion", type: "gear", teeth: 12, icon: "⚙" },
   { name: "24 Tooth Gear", category: "Motion", type: "gear", teeth: 24, icon: "⚙" },
   { name: "Wheel", category: "Motion", type: "wheel", icon: "◉" },
   { name: "Tire", category: "Motion", type: "tire", icon: "◉" },
-
   { name: "Smart Motor", category: "Electronics", type: "motor", icon: "▣" },
   { name: "Robot Brain", category: "Electronics", type: "brain", icon: "▤" },
   { name: "Battery", category: "Electronics", type: "battery", icon: "▰" },
@@ -143,9 +140,7 @@ function renderLibrary() {
   const query = $("partSearch").value.trim().toLowerCase();
 
   const filtered = partDefinitions.filter(part => {
-    const categoryMatch =
-      activeCategory === "All" || part.category === activeCategory;
-
+    const categoryMatch = activeCategory === "All" || part.category === activeCategory;
     return categoryMatch && part.name.toLowerCase().includes(query);
   });
 
@@ -187,10 +182,7 @@ $("partSearch").addEventListener("input", renderLibrary);
 
 document.querySelectorAll(".category").forEach(button => {
   button.addEventListener("click", () => {
-    document.querySelectorAll(".category").forEach(item => {
-      item.classList.remove("active");
-    });
-
+    document.querySelectorAll(".category").forEach(item => item.classList.remove("active"));
     button.classList.add("active");
     activeCategory = button.dataset.category;
     renderLibrary();
@@ -198,7 +190,7 @@ document.querySelectorAll(".category").forEach(button => {
 });
 
 /* =========================================
-   MATERIALS AND SHAPE HELPERS
+   MATERIALS
 ========================================= */
 
 function material(color = "#d9dce0", roughness = 0.62) {
@@ -209,6 +201,10 @@ function material(color = "#d9dce0", roughness = 0.62) {
   });
 }
 
+/* =========================================
+   BEAM GEOMETRY
+========================================= */
+
 function addHole(shape, x, y, radius = HOLE_RADIUS) {
   const hole = new THREE.Path();
   hole.absarc(x, y, radius, 0, Math.PI * 2, true);
@@ -216,47 +212,54 @@ function addHole(shape, x, y, radius = HOLE_RADIUS) {
 }
 
 /*
-  Capsule shape:
-  The ends are actual semicircles, not just rounded
-  rectangle corners.
+  Correct capsule outline.
+
+  The top arc travels over the top.
+  The bottom arc travels underneath.
+
+  This avoids the overlapping outline that
+  can cause missing beam surfaces.
 */
+
 function capsuleShape(width, length) {
-  const radius = Math.min(width / 2, length / 2);
+  const radius = width / 2;
   const halfLength = length / 2;
-  const straightHalf = Math.max(0, halfLength - radius);
 
   const shape = new THREE.Shape();
 
   if (length <= width) {
-    // Short, wide beams use a rounded square outline.
-    const r = Math.min(width / 2, length / 2);
+    const r = Math.min(width, length) / 2;
     const x = width / 2;
     const y = length / 2;
 
-    shape.moveTo(-x + r * 0.35, -y);
-    shape.lineTo(x - r * 0.35, -y);
-    shape.quadraticCurveTo(x, -y, x, -y + r * 0.35);
-    shape.lineTo(x, y - r * 0.35);
-    shape.quadraticCurveTo(x, y, x - r * 0.35, y);
-    shape.lineTo(-x + r * 0.35, y);
-    shape.quadraticCurveTo(-x, y, -x, y - r * 0.35);
-    shape.lineTo(-x, -y + r * 0.35);
-    shape.quadraticCurveTo(-x, -y, -x + r * 0.35, -y);
+    shape.moveTo(-x + r, -y);
+    shape.lineTo(x - r, -y);
+    shape.quadraticCurveTo(x, -y, x, -y + r);
+    shape.lineTo(x, y - r);
+    shape.quadraticCurveTo(x, y, x - r, y);
+    shape.lineTo(-x + r, y);
+    shape.quadraticCurveTo(-x, y, -x, y - r);
+    shape.lineTo(-x, -y + r);
+    shape.quadraticCurveTo(-x, -y, -x + r, -y);
+
     return shape;
   }
+
+  const straightHalf = halfLength - radius;
 
   shape.moveTo(-radius, -straightHalf);
   shape.lineTo(-radius, straightHalf);
 
   // Top semicircle.
-  shape.absarc(0, straightHalf, radius, Math.PI, 0, false);
+  shape.absarc(0, straightHalf, radius, Math.PI, 0, true);
 
   shape.lineTo(radius, -straightHalf);
 
   // Bottom semicircle.
-  shape.absarc(0, -straightHalf, radius, 0, Math.PI, true);
+  shape.absarc(0, -straightHalf, radius, 0, Math.PI, false);
 
   shape.closePath();
+
   return shape;
 }
 
@@ -264,7 +267,7 @@ function extrudedShape(shape, thickness, mat) {
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: thickness,
     bevelEnabled: false,
-    curveSegments: 48,
+    curveSegments: 64,
     steps: 1
   });
 
@@ -280,15 +283,13 @@ function extrudedShape(shape, thickness, mat) {
 }
 
 /* =========================================
-   SUBTLE MOULDED EDGE TEXTURE
+   RAISED EDGE DETAIL
 ========================================= */
 
 function addHoleRims(group, holePositions) {
-  const rimMaterial = material("#b8bec6", 0.72);
+  const rimMaterial = material("#c4c9d0", 0.72);
 
   holePositions.forEach(position => {
-    // A small rounded moulded ring around each hole.
-    // It stays inside the beam's 6.35 mm height.
     const rim = new THREE.Mesh(
       new THREE.TorusGeometry(HOLE_RADIUS + 0.12, 0.13, 8, 32),
       rimMaterial
@@ -302,9 +303,6 @@ function addHoleRims(group, holePositions) {
 
 function addRaisedEdges(group, width, length) {
   const edgeMaterial = material("#e5e7eb", 0.7);
-
-  // The raised-looking strips are inset into the beam's
-  // top surface, so they do not increase its total height.
   const railHeight = 0.24;
   const railWidth = 0.55;
   const railY = 3.175 - railHeight / 2;
@@ -325,38 +323,10 @@ function addRaisedEdges(group, width, length) {
 
     group.add(rail);
   });
-
-  // Small moulded end ridges follow the rounded ends.
-  const endRadius = width / 2;
-
-  if (length > width) {
-    [-1, 1].forEach(side => {
-      const endRidge = new THREE.Mesh(
-        new THREE.TorusGeometry(
-          endRadius - 0.45,
-          0.16,
-          8,
-          48,
-          Math.PI
-        ),
-        edgeMaterial
-      );
-
-      endRidge.rotation.x = Math.PI / 2;
-      endRidge.rotation.z = side === 1 ? 0 : Math.PI;
-      endRidge.position.set(
-        0,
-        3.02,
-        side * (length / 2 - endRadius)
-      );
-
-      group.add(endRidge);
-    });
-  }
 }
 
 /* =========================================
-   STRUCTURAL BEAMS
+   MAKE BEAMS
 ========================================= */
 
 function makeBeam(definition, mat) {
@@ -373,15 +343,8 @@ function makeBeam(definition, mat) {
       addHole(shape, 0, shapeY);
       holePositions.push({ x: 0, z: -shapeY });
     }
-
-    // Additional centre hole on even-length 1x beams.
-    if (definition.length % 2 === 0) {
-      addHole(shape, 0, 0);
-      holePositions.push({ x: 0, z: 0 });
-    }
   } else {
-    // Two outer rows of holes.
-    for (let row = 0; row < 2; row++) {
+    for (let row = 0; row < definition.width; row++) {
       const x = -width / 2 + PITCH / 2 + row * PITCH;
 
       for (let i = 0; i < definition.length; i++) {
@@ -390,14 +353,6 @@ function makeBeam(definition, mat) {
         addHole(shape, x, shapeY);
         holePositions.push({ x, z: -shapeY });
       }
-    }
-
-    // Offset centre row.
-    for (let i = 0; i < definition.length - 1; i++) {
-      const shapeY = -length / 2 + PITCH + i * PITCH;
-
-      addHole(shape, 0, shapeY);
-      holePositions.push({ x: 0, z: -shapeY });
     }
   }
 
@@ -585,30 +540,18 @@ function buildPart(definition, color = "#d9dce0") {
   const mat = material(color);
 
   switch (definition.type) {
-    case "beam":
-      return makeBeam(definition, mat);
-    case "plate":
-      return makePlate(definition, mat);
-    case "pin":
-      return makePin(mat);
-    case "axle":
-      return makeAxle(definition, mat);
-    case "gear":
-      return makeGear(definition, mat);
-    case "wheel":
-      return makeWheel(mat, false);
-    case "tire":
-      return makeWheel(mat, true);
-    case "motor":
-      return makeBoxPart(38, 38, 38, mat);
-    case "brain":
-      return makeBoxPart(58, 25, 48, mat);
-    case "battery":
-      return makeBoxPart(45, 18, 28, mat);
-    case "sensor":
-      return makeBoxPart(24, 18, 20, mat);
-    default:
-      return makeBoxPart(12.7, 6.35, 12.7, mat);
+    case "beam": return makeBeam(definition, mat);
+    case "plate": return makePlate(definition, mat);
+    case "pin": return makePin(mat);
+    case "axle": return makeAxle(definition, mat);
+    case "gear": return makeGear(definition, mat);
+    case "wheel": return makeWheel(mat, false);
+    case "tire": return makeWheel(mat, true);
+    case "motor": return makeBoxPart(38, 38, 38, mat);
+    case "brain": return makeBoxPart(58, 25, 48, mat);
+    case "battery": return makeBoxPart(45, 18, 28, mat);
+    case "sensor": return makeBoxPart(24, 18, 20, mat);
+    default: return makeBoxPart(12.7, 6.35, 12.7, mat);
   }
 }
 
@@ -813,30 +756,19 @@ $("applyBtn").addEventListener("click", () => {
 });
 
 /* =========================================
-   ACCURATE VERTICAL AND HORIZONTAL SNAPPING
+   GRID SNAPPING
 ========================================= */
 
 function snapPart(object) {
-  // Horizontal hole-grid spacing.
-  object.position.x =
-    Math.round(object.position.x / PITCH) * PITCH;
+  object.position.x = Math.round(object.position.x / PITCH) * PITCH;
+  object.position.z = Math.round(object.position.z / PITCH) * PITCH;
 
-  object.position.z =
-    Math.round(object.position.z / PITCH) * PITCH;
-
-  /*
-    Find the actual lowest point of the model.
-
-    This is important: snapping the object's centre
-    alone can create gaps when models have different
-    origins or slightly different geometry.
-  */
   object.updateMatrixWorld(true);
 
   const bounds = new THREE.Box3().setFromObject(object);
   const bottomOffset = bounds.min.y - object.position.y;
-
   const currentBottom = object.position.y + bottomOffset;
+
   const snappedBottom =
     Math.round(currentBottom / VERTICAL_PITCH) * VERTICAL_PITCH;
 
@@ -885,9 +817,7 @@ function setTool(tool) {
 }
 
 document.querySelectorAll("[data-tool]").forEach(button => {
-  button.addEventListener("click", () => {
-    setTool(button.dataset.tool);
-  });
+  button.addEventListener("click", () => setTool(button.dataset.tool));
 });
 
 $("gridBtn").addEventListener("click", () => {
@@ -901,7 +831,6 @@ $("duplicateBtn").addEventListener("click", duplicateSelected);
 
 $("deleteBtn").addEventListener("click", () => {
   if (!selected) return;
-
   recordHistory();
   removePart(selected);
 });
@@ -1043,6 +972,7 @@ $("modelFile").addEventListener("change", async event => {
     try {
       if (extension === "stl") {
         const geometry = stlLoader.parse(await file.arrayBuffer());
+
         geometry.computeVertexNormals();
         geometry.computeBoundingBox();
 
@@ -1050,11 +980,7 @@ $("modelFile").addEventListener("change", async event => {
         geometry.boundingBox.getCenter(center);
         geometry.translate(-center.x, -center.y, -center.z);
 
-        const mesh = new THREE.Mesh(
-          geometry,
-          material("#d9dce0")
-        );
-
+        const mesh = new THREE.Mesh(geometry, material("#d9dce0"));
         addImportedObject(mesh, file.name);
       }
 
@@ -1094,7 +1020,6 @@ function serializeProject() {
     projectName: $("projectName").value,
     pitch: PITCH,
     verticalPitch: VERTICAL_PITCH,
-
     parts: selectable
       .filter(object => !object.userData.imported)
       .map(object => ({
@@ -1285,7 +1210,7 @@ window.addEventListener("keydown", event => {
 });
 
 /* =========================================
-   STATUS / RENDER
+   STATUS AND RENDER
 ========================================= */
 
 function setStatus(message) {
