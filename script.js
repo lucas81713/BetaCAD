@@ -54,7 +54,7 @@ scene.add(axes);
 
 // Transform controls
 const transform = new TransformControls(camera, renderer.domElement);
-scene.add(transform.getHelper());
+scene.add(transform);
 transform.setMode("translate");
 transform.setTranslationSnap(5);
 transform.setRotationSnap(THREE.MathUtils.degToRad(15));
