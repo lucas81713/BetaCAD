@@ -4,200 +4,156 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0b1018">
-  <title>BetaCAD | 839B Cautiontape Beta</title>
+  <title>BetaCAD | Team 839B</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark">β</div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">β</div>
+      <div>
+        <h1>BetaCAD</h1>
+        <span>TEAM 839B · CAUTIONTAPE BETA</span>
+      </div>
+    </div>
+
+    <div class="project">
+      <span class="project-label">PROJECT</span>
+      <input id="projectName" value="Untitled Robot" aria-label="Project name">
+    </div>
+
+    <div class="top-actions">
+      <button id="undoBtn" title="Undo">↶</button>
+      <button id="redoBtn" title="Redo">↷</button>
+      <button id="saveBtn" class="secondary">Save JSON</button>
+      <button id="loadBtn" class="secondary">Open JSON</button>
+      <button id="exportBtn" class="primary">Export STL</button>
+      <input id="projectFile" type="file" accept=".json" hidden>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <div class="panel-heading">
         <div>
-          <div class="brand-name">Beta<span>CAD</span></div>
-          <div class="brand-subtitle">839B · CAUTIONTAPE BETA</div>
+          <span class="eyebrow">COMPONENTS</span>
+          <h2>Parts library</h2>
+        </div>
+        <span class="part-count" id="partCount">0</span>
+      </div>
+
+      <input id="partSearch" class="search" placeholder="Search parts...">
+
+      <div class="categories" id="categories">
+        <button class="category active" data-category="All">All</button>
+        <button class="category" data-category="Structure">Structure</button>
+        <button class="category" data-category="Motion">Motion</button>
+        <button class="category" data-category="Hardware">Hardware</button>
+        <button class="category" data-category="Electronics">Electronics</button>
+      </div>
+
+      <div id="partsList" class="parts-list"></div>
+
+      <div class="import-area">
+        <div class="eyebrow">YOUR CAD MODELS</div>
+        <p>Import real VEX parts converted to STL, GLB or GLTF.</p>
+        <label for="modelFile" class="import-button">＋ Import 3D model</label>
+        <input id="modelFile" type="file" accept=".stl,.glb,.gltf" multiple hidden>
+        <small>STEP files must be converted before importing.</small>
+      </div>
+    </aside>
+
+    <section class="viewport-panel">
+      <div class="toolbar">
+        <div class="tool-group">
+          <button class="tool active" data-tool="select">↖ <span>Select</span></button>
+          <button class="tool" data-tool="translate">✥ <span>Move</span></button>
+          <button class="tool" data-tool="rotate">⟳ <span>Rotate</span></button>
+          <button class="tool" data-tool="scale">⤢ <span>Scale</span></button>
+        </div>
+        <div class="tool-group">
+          <button id="gridBtn" class="tool active">▦ <span>Grid</span></button>
+          <button id="snapBtn" class="tool active">⌗ <span>Snap</span></button>
+          <button id="duplicateBtn" class="tool">▢ <span>Duplicate</span></button>
+          <button id="deleteBtn" class="tool danger">× <span>Delete</span></button>
         </div>
       </div>
 
-      <div class="project-title">
-        <span class="status-dot"></span>
-        <span id="projectName">Untitled Robot</span>
-        <span class="save-state" id="saveState">LOCAL PROJECT</span>
+      <div id="viewport">
+        <div class="viewport-label">
+          <span class="live-dot"></span> 3D WORKSPACE
+        </div>
+        <div class="view-cube">TOP<br><span>FRONT</span></div>
+        <div id="emptyHint" class="empty-hint">
+          <div class="hint-icon">＋</div>
+          <strong>Empty workspace</strong>
+          <span>Select a component from the library to begin.</span>
+        </div>
       </div>
 
-      <div class="top-actions">
-        <button class="button ghost" id="newProjectBtn">New</button>
-        <button class="button ghost" id="saveProjectBtn">Save JSON</button>
-        <button class="button primary" id="exportStlBtn">Export STL</button>
+      <div class="viewport-footer">
+        <span id="statusText">Ready · No part selected</span>
+        <span>MM · WORLD GRID</span>
       </div>
-    </header>
+    </section>
 
-    <main class="workspace">
-      <aside class="panel parts-panel">
-        <div class="panel-heading">
-          <div>
-            <div class="eyebrow">COMPONENT LIBRARY</div>
-            <h2>Parts</h2>
-          </div>
-          <span class="count-pill" id="partCount">0</span>
+    <aside class="inspector">
+      <div class="panel-heading">
+        <div>
+          <span class="eyebrow">INSPECTOR</span>
+          <h2>Properties</h2>
+        </div>
+      </div>
+
+      <div id="noSelection" class="no-selection">
+        <div class="selection-icon">◇</div>
+        <strong>Nothing selected</strong>
+        <p>Select a part in the workspace to edit its properties.</p>
+      </div>
+
+      <div id="selectionPanel" hidden>
+        <label class="field-label">PART NAME</label>
+        <input id="partName" class="field-input">
+
+        <label class="field-label">POSITION</label>
+        <div class="xyz-grid">
+          <label>X<input id="posX" type="number" step="1"></label>
+          <label>Y<input id="posY" type="number" step="1"></label>
+          <label>Z<input id="posZ" type="number" step="1"></label>
         </div>
 
-        <label class="search-wrap">
-          <span>⌕</span>
-          <input id="partSearch" type="search" placeholder="Search components...">
-        </label>
-
-        <div class="category-tabs" id="categoryTabs">
-          <button class="category-tab active" data-category="all">All</button>
-          <button class="category-tab" data-category="structure">Structure</button>
-          <button class="category-tab" data-category="motion">Motion</button>
-          <button class="category-tab" data-category="electronics">Electronics</button>
+        <label class="field-label">ROTATION (DEGREES)</label>
+        <div class="xyz-grid">
+          <label>X<input id="rotX" type="number" step="15"></label>
+          <label>Y<input id="rotY" type="number" step="15"></label>
+          <label>Z<input id="rotZ" type="number" step="15"></label>
         </div>
 
-        <div class="parts-list" id="partsList"></div>
-
-        <div class="panel-footnote">
-          Simplified VEX IQ-inspired geometry. Verify real dimensions before building.
-        </div>
-      </aside>
-
-      <section class="viewport-column">
-        <div class="viewport-toolbar">
-          <div class="tool-group">
-            <button class="tool-button active" data-tool="select" title="Select (Q)">↖ <span>Select</span></button>
-            <button class="tool-button" data-tool="translate" title="Move (W)">✥ <span>Move</span></button>
-            <button class="tool-button" data-tool="rotate" title="Rotate (E)">⟳ <span>Rotate</span></button>
-            <button class="tool-button" data-tool="scale" title="Scale (R)">⤢ <span>Scale</span></button>
-          </div>
-
-          <div class="tool-group">
-            <button class="tool-button" id="gridToggle">▦ <span>Grid</span></button>
-            <button class="tool-button active" id="snapToggle">⌁ <span>Snap: On</span></button>
-          </div>
-
-          <div class="tool-group view-buttons">
-            <button class="view-button" data-view="iso">ISO</button>
-            <button class="view-button" data-view="top">TOP</button>
-            <button class="view-button" data-view="front">FRONT</button>
-            <button class="view-button" data-view="side">SIDE</button>
-          </div>
+        <label class="field-label">SCALE</label>
+        <div class="xyz-grid">
+          <label>X<input id="scaleX" type="number" step="0.1" min="0.1"></label>
+          <label>Y<input id="scaleY" type="number" step="0.1" min="0.1"></label>
+          <label>Z<input id="scaleZ" type="number" step="0.1" min="0.1"></label>
         </div>
 
-        <div id="viewport">
-          <div class="viewport-hud hud-top-left">
-            <div class="hud-label">BETA / 3D WORKSPACE</div>
-            <div class="hud-sub">VEX IQ · GENERATION 2</div>
-          </div>
+        <label class="field-label">PART COLOR</label>
+        <input id="partColor" type="color" value="#d2d6dc" class="color-input">
 
-          <div class="viewport-hud hud-bottom-left">
-            <span class="legend-dot x"></span> X
-            <span class="legend-dot y"></span> Y
-            <span class="legend-dot z"></span> Z
-            <span class="hud-divider"></span>
-            <span id="sceneStats">0 PARTS · 0 SELECTED</span>
-          </div>
+        <button id="applyBtn" class="apply-button">Apply changes</button>
+      </div>
 
-          <div class="empty-hint" id="emptyHint">
-            <div class="hint-icon">＋</div>
-            <strong>Start your assembly</strong>
-            <span>Add a component from the library to begin designing.</span>
-          </div>
+      <div class="tree-section">
+        <div class="tree-heading">
+          <span class="eyebrow">ASSEMBLY</span>
+          <span id="treeCount">0 PARTS</span>
         </div>
-
-        <div class="viewport-footer">
-          <span>ORBIT: DRAG · PAN: RIGHT-DRAG · ZOOM: SCROLL</span>
-          <span id="coordinates">X 0.0 Y 0.0 Z 0.0</span>
+        <div id="assemblyTree" class="assembly-tree">
+          <div class="tree-empty">Your assembly will appear here.</div>
         </div>
-      </section>
+      </div>
+    </aside>
+  </main>
 
-      <aside class="panel inspector-panel">
-        <div class="panel-heading">
-          <div>
-            <div class="eyebrow">OBJECT INSPECTOR</div>
-            <h2>Properties</h2>
-          </div>
-          <button class="icon-button" id="duplicateBtn" title="Duplicate selected">▣</button>
-        </div>
-
-        <div class="selection-card">
-          <div class="selection-icon">◇</div>
-          <div>
-            <strong id="selectedName">Nothing selected</strong>
-            <span id="selectedType">Choose a component in the scene</span>
-          </div>
-        </div>
-
-        <div class="inspector-content" id="inspectorContent">
-          <div class="property-section">
-            <div class="section-title">TRANSFORM</div>
-
-            <div class="property-label">Position</div>
-            <div class="xyz-grid">
-              <label><span>X</span><input type="number" step="0.25" id="posX" value="0"></label>
-              <label><span>Y</span><input type="number" step="0.25" id="posY" value="0"></label>
-              <label><span>Z</span><input type="number" step="0.25" id="posZ" value="0"></label>
-            </div>
-
-            <div class="property-label">Rotation (degrees)</div>
-            <div class="xyz-grid">
-              <label><span>X</span><input type="number" step="5" id="rotX" value="0"></label>
-              <label><span>Y</span><input type="number" step="5" id="rotY" value="0"></label>
-              <label><span>Z</span><input type="number" step="5" id="rotZ" value="0"></label>
-            </div>
-
-            <div class="property-label">Scale</div>
-            <div class="xyz-grid">
-              <label><span>X</span><input type="number" step="0.1" min="0.1" id="scaleX" value="1"></label>
-              <label><span>Y</span><input type="number" step="0.1" min="0.1" id="scaleY" value="1"></label>
-              <label><span>Z</span><input type="number" step="0.1" min="0.1" id="scaleZ" value="1"></label>
-            </div>
-          </div>
-
-          <div class="property-section">
-            <div class="section-title">COMPONENT</div>
-            <label class="field-label">Part name</label>
-            <input class="text-field" id="objectName" type="text" placeholder="Component name">
-
-            <label class="field-label">Display color</label>
-            <div class="color-row">
-              <input type="color" id="objectColor" value="#d5dce7">
-              <span id="colorHex">#D5DCE7</span>
-              <button class="small-button" id="resetColorBtn">Reset</button>
-            </div>
-          </div>
-
-          <div class="property-section">
-            <div class="section-title">ACTIONS</div>
-            <div class="action-grid">
-              <button class="small-button" id="centerBtn">Center</button>
-              <button class="small-button" id="duplicateActionBtn">Duplicate</button>
-              <button class="small-button danger" id="deleteBtn">Delete part</button>
-              <button class="small-button" id="deselectBtn">Deselect</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="no-selection" id="noSelection">
-          Select a part to edit its properties.
-        </div>
-
-        <div class="tree-section">
-          <div class="section-title">ASSEMBLY TREE <span id="treeCount">0</span></div>
-          <div id="assemblyTree" class="assembly-tree">
-            <div class="tree-empty">Your assembly is empty.</div>
-          </div>
-        </div>
-      </aside>
-    </main>
-
-    <footer class="statusbar">
-      <span><span class="status-dot"></span> BETA BUILD 0.2.0</span>
-      <span>TEAM 839B · CAUTIONTAPE BETA</span>
-      <span id="statusMessage">Ready to design</span>
-    </footer>
-  </div>
-
-  <input type="file" id="loadFileInput" accept=".json,application/json" hidden>
   <script type="module" src="script.js"></script>
 </body>
 </html>
