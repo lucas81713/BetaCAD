@@ -1,26 +1,42 @@
 
-import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
-import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js";
-import { TransformControls } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/TransformControls.js";
-import { STLExporter } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/exporters/STLExporter.js";
-import { STLLoader } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/STLLoader.js";
-import { GLTFLoader } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js";
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { STLExporter } from "three/addons/exporters/STLExporter.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 /* =========================================
-   BETACAD — TEAM 839B
-   VEX IQ DIMENSIONED WORKSPACE
+   BETACAD - DIMENSIONS
 ========================================= */
 
 const PITCH = 12.7;
-const THICKNESS = 6.35;
+const VERTICAL_PITCH = 6.35;
+const BEAM_THICKNESS = 6.35;
 const HOLE_DIAMETER = 4.2;
+const HOLE_RADIUS = HOLE_DIAMETER / 2;
 const SHAFT_SIZE = 3.18;
-const VERTICAL_SNAP = 6.35;
 
 const $ = id => document.getElementById(id);
 
 const viewport = $("viewport");
 const renderer = new THREE.WebGLRenderer({ antialias: true });
+
+let selected = null;
+let currentTool = "select";
+let activeCategory = "All";
+let snapEnabled = true;
+let gridVisible = true;
+let nextId = 1;
+let history = [];
+let future = [];
+let restoring = false;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#11151b");
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 10000);
+camera.position.set(125, 105, 145);
 
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(viewport.clientWidth, viewport.clientHeight);
@@ -29,90 +45,63 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 viewport.prepend(renderer.domElement);
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color("#11151b");
-
-const camera = new THREE.PerspectiveCamera(
-  45,
-  viewport.clientWidth / viewport.clientHeight,
-  0.1,
-  10000
-);
-
-camera.position.set(240, 190, 260);
-
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
 orbit.dampingFactor = 0.07;
-orbit.target.set(0, 10, 0);
+orbit.target.set(0, 0, 0);
+orbit.maxPolarAngle = Math.PI * 0.49;
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x343b48, 2));
 
-const mainLight = new THREE.DirectionalLight(0xffffff, 2.3);
-mainLight.position.set(150, 250, 120);
+const mainLight = new THREE.DirectionalLight(0xffffff, 2.2);
+mainLight.position.set(120, 200, 120);
 mainLight.castShadow = true;
 scene.add(mainLight);
 
-const fillLight = new THREE.DirectionalLight(0x789bff, 0.7);
-fillLight.position.set(-150, 100, -100);
+const fillLight = new THREE.DirectionalLight(0x789bff, 0.65);
+fillLight.position.set(-120, 90, -100);
 scene.add(fillLight);
 
-const grid = new THREE.GridHelper(1270, 100, 0x71809a, 0x303744);
+const grid = new THREE.GridHelper(PITCH * 80, 80, 0x71809a, 0x303744);
+grid.position.y = 0;
 scene.add(grid);
 
-const axes = new THREE.AxesHelper(70);
-axes.position.y = 0.2;
+const axes = new THREE.AxesHelper(65);
+axes.position.y = 0.15;
 scene.add(axes);
 
-/* =========================================
-   TRANSFORM CONTROLS
-========================================= */
-
 const transform = new TransformControls(camera, renderer.domElement);
-
-// Use the control itself as the scene helper for this version.
 scene.add(transform);
 
 transform.setMode("translate");
 transform.setSpace("world");
-transform.setTranslationSnap(null);
-transform.setRotationSnap(THREE.MathUtils.degToRad(15));
-transform.setScaleSnap(0.1);
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const selectable = [];
+
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
 transform.addEventListener("dragging-changed", event => {
   orbit.enabled = !event.value;
-  if (event.value) recordHistory();
+});
+
+transform.addEventListener("mouseDown", () => {
+  recordHistory();
 });
 
 transform.addEventListener("objectChange", () => {
-  if (selected && snapEnabled && currentTool === "translate") {
-    snapPosition(selected);
-  }
   updateInspector();
 });
 
 transform.addEventListener("mouseUp", () => {
+  if (selected && snapEnabled && currentTool === "translate") {
+    snapPart(selected);
+  }
+
   updateInspector();
-  updateTree();
+  updateAssemblyTree();
 });
-
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-const floorPlane = new THREE.Plane(
-  new THREE.Vector3(0, 1, 0),
-  0
-);
-
-let selected = null;
-let currentTool = "select";
-let activeCategory = "All";
-let snapEnabled = true;
-let nextId = 1;
-
-const selectable = [];
-let history = [];
-let future = [];
-let restoring = false;
 
 /* =========================================
    PART LIBRARY
@@ -121,24 +110,29 @@ let restoring = false;
 const partDefinitions = [
   { name: "1x2 Beam", category: "Structure", type: "beam", width: 1, length: 2, icon: "▬" },
   { name: "1x4 Beam", category: "Structure", type: "beam", width: 1, length: 4, icon: "▬" },
+  { name: "1x5 Beam", category: "Structure", type: "beam", width: 1, length: 5, icon: "▬" },
   { name: "1x6 Beam", category: "Structure", type: "beam", width: 1, length: 6, icon: "▬" },
   { name: "1x8 Beam", category: "Structure", type: "beam", width: 1, length: 8, icon: "▬" },
   { name: "1x10 Beam", category: "Structure", type: "beam", width: 1, length: 10, icon: "▬" },
   { name: "1x12 Beam", category: "Structure", type: "beam", width: 1, length: 12, icon: "▬" },
+
   { name: "2x2 Beam", category: "Structure", type: "beam", width: 2, length: 2, icon: "▰" },
   { name: "2x4 Beam", category: "Structure", type: "beam", width: 2, length: 4, icon: "▰" },
   { name: "2x6 Beam", category: "Structure", type: "beam", width: 2, length: 6, icon: "▰" },
   { name: "2x8 Beam", category: "Structure", type: "beam", width: 2, length: 8, icon: "▰" },
-  { name: "2x4 Plate", category: "Structure", type: "plate", width: 2, length: 4, icon: "▰" },
-  { name: "4x4 Plate", category: "Structure", type: "plate", width: 4, length: 4, icon: "▰" },
-  { name: "4x6 Plate", category: "Structure", type: "plate", width: 4, length: 6, icon: "▰" },
-  { name: "4x8 Plate", category: "Structure", type: "plate", width: 4, length: 8, icon: "▰" },
-  { name: "Pin", category: "Hardware", type: "pin", icon: "●" },
-  { name: "Axle", category: "Hardware", type: "axle", length: 4, icon: "╋" },
-  { name: "2x2 Gear", category: "Motion", type: "gear", teeth: 12, icon: "⚙" },
-  { name: "3x3 Gear", category: "Motion", type: "gear", teeth: 24, icon: "⚙" },
+
+  { name: "3x3 Plate", category: "Structure", type: "plate", width: 3, length: 3, icon: "▦" },
+  { name: "4x4 Plate", category: "Structure", type: "plate", width: 4, length: 4, icon: "▦" },
+  { name: "4x8 Plate", category: "Structure", type: "plate", width: 4, length: 8, icon: "▦" },
+
+  { name: "Connector Pin", category: "Hardware", type: "pin", icon: "●" },
+  { name: "Square Axle", category: "Hardware", type: "axle", length: 4, icon: "╋" },
+
+  { name: "12 Tooth Gear", category: "Motion", type: "gear", teeth: 12, icon: "⚙" },
+  { name: "24 Tooth Gear", category: "Motion", type: "gear", teeth: 24, icon: "⚙" },
   { name: "Wheel", category: "Motion", type: "wheel", icon: "◉" },
   { name: "Tire", category: "Motion", type: "tire", icon: "◉" },
+
   { name: "Smart Motor", category: "Electronics", type: "motor", icon: "▣" },
   { name: "Robot Brain", category: "Electronics", type: "brain", icon: "▤" },
   { name: "Battery", category: "Electronics", type: "battery", icon: "▰" },
@@ -146,7 +140,7 @@ const partDefinitions = [
 ];
 
 function renderLibrary() {
-  const query = $("partSearch").value.toLowerCase().trim();
+  const query = $("partSearch").value.trim().toLowerCase();
 
   const filtered = partDefinitions.filter(part => {
     const categoryMatch =
@@ -155,18 +149,20 @@ function renderLibrary() {
     return categoryMatch && part.name.toLowerCase().includes(query);
   });
 
-  $("partsList").innerHTML = "";
+  const list = $("partsList");
+  list.innerHTML = "";
 
   filtered.forEach(part => {
     const button = document.createElement("button");
     button.className = "part-card";
+    button.type = "button";
     button.draggable = true;
 
     button.innerHTML = `
       <div class="part-icon">${part.icon}</div>
       <div class="part-info">
         <strong>${part.name}</strong>
-        <span>${part.category} · ${part.type}</span>
+        <span>${part.category} · VEX IQ dimensions</span>
       </div>
     `;
 
@@ -181,7 +177,7 @@ function renderLibrary() {
       event.dataTransfer.effectAllowed = "copy";
     });
 
-    $("partsList").appendChild(button);
+    list.appendChild(button);
   });
 
   $("partCount").textContent = partDefinitions.length;
@@ -191,9 +187,9 @@ $("partSearch").addEventListener("input", renderLibrary);
 
 document.querySelectorAll(".category").forEach(button => {
   button.addEventListener("click", () => {
-    document.querySelectorAll(".category").forEach(item =>
-      item.classList.remove("active")
-    );
+    document.querySelectorAll(".category").forEach(item => {
+      item.classList.remove("active");
+    });
 
     button.classList.add("active");
     activeCategory = button.dataset.category;
@@ -202,237 +198,245 @@ document.querySelectorAll(".category").forEach(button => {
 });
 
 /* =========================================
-   MATERIALS
+   MATERIALS AND SHAPE HELPERS
 ========================================= */
 
-function material(color = "#d2d6dc", roughness = 0.68) {
+function material(color = "#d9dce0", roughness = 0.62) {
   return new THREE.MeshStandardMaterial({
     color,
     roughness,
-    metalness: 0.05
+    metalness: 0.015
   });
 }
 
-const DARK_DETAIL = "#89919d";
-const GROOVE_COLOR = "#9ca4af";
-
-function addBox(group, width, height, depth, x, y, z, color) {
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(width, height, depth),
-    material(color)
-  );
-
-  mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  group.add(mesh);
-  return mesh;
-}
-
-function addCylinder(group, radius, height, x, y, z, color, segments = 32) {
-  const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius, radius, height, segments),
-    material(color)
-  );
-
-  mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  group.add(mesh);
-  return mesh;
-}
-
-/* =========================================
-   STRUCTURAL PART GEOMETRY
-========================================= */
-
-function roundedShape(width, length, radius = 2.5) {
-  const shape = new THREE.Shape();
-
-  const x = -width / 2;
-  const y = -length / 2;
-
-  shape.moveTo(x + radius, y);
-  shape.lineTo(x + width - radius, y);
-  shape.quadraticCurveTo(x + width, y, x + width, y + radius);
-  shape.lineTo(x + width, y + length - radius);
-  shape.quadraticCurveTo(
-    x + width, y + length,
-    x + width - radius, y + length
-  );
-  shape.lineTo(x + radius, y + length);
-  shape.quadraticCurveTo(x, y + length, x, y + length - radius);
-  shape.lineTo(x, y + radius);
-  shape.quadraticCurveTo(x, y, x + radius, y);
-
-  return shape;
-}
-
-function addRoundHole(shape, x, y, radius = HOLE_DIAMETER / 2) {
+function addHole(shape, x, y, radius = HOLE_RADIUS) {
   const hole = new THREE.Path();
   hole.absarc(x, y, radius, 0, Math.PI * 2, true);
   shape.holes.push(hole);
 }
 
-function addSquareHole(shape, x, y, size = SHAFT_SIZE) {
-  const hole = new THREE.Path();
-  const h = size / 2;
+/*
+  Capsule shape:
+  The ends are actual semicircles, not just rounded
+  rectangle corners.
+*/
+function capsuleShape(width, length) {
+  const radius = Math.min(width / 2, length / 2);
+  const halfLength = length / 2;
+  const straightHalf = Math.max(0, halfLength - radius);
 
-  hole.moveTo(x - h, y - h);
-  hole.lineTo(x + h, y - h);
-  hole.lineTo(x + h, y + h);
-  hole.lineTo(x - h, y + h);
-  hole.closePath();
+  const shape = new THREE.Shape();
 
-  shape.holes.push(hole);
+  if (length <= width) {
+    // Short, wide beams use a rounded square outline.
+    const r = Math.min(width / 2, length / 2);
+    const x = width / 2;
+    const y = length / 2;
+
+    shape.moveTo(-x + r * 0.35, -y);
+    shape.lineTo(x - r * 0.35, -y);
+    shape.quadraticCurveTo(x, -y, x, -y + r * 0.35);
+    shape.lineTo(x, y - r * 0.35);
+    shape.quadraticCurveTo(x, y, x - r * 0.35, y);
+    shape.lineTo(-x + r * 0.35, y);
+    shape.quadraticCurveTo(-x, y, -x, y - r * 0.35);
+    shape.lineTo(-x, -y + r * 0.35);
+    shape.quadraticCurveTo(-x, -y, -x + r * 0.35, -y);
+    return shape;
+  }
+
+  shape.moveTo(-radius, -straightHalf);
+  shape.lineTo(-radius, straightHalf);
+
+  // Top semicircle.
+  shape.absarc(0, straightHalf, radius, Math.PI, 0, false);
+
+  shape.lineTo(radius, -straightHalf);
+
+  // Bottom semicircle.
+  shape.absarc(0, -straightHalf, radius, 0, Math.PI, true);
+
+  shape.closePath();
+  return shape;
 }
 
-function extrudeStructuralShape(shape, color = "#d2d6dc") {
+function extrudedShape(shape, thickness, mat) {
   const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: THICKNESS,
-    bevelEnabled: true,
-    bevelSegments: 2,
-    steps: 1,
-    bevelSize: 0.25,
-    bevelThickness: 0.25,
-    curveSegments: 32
+    depth: thickness,
+    bevelEnabled: false,
+    curveSegments: 48,
+    steps: 1
   });
 
-  geometry.translate(0, 0, -THICKNESS / 2);
+  geometry.translate(0, 0, -thickness / 2);
   geometry.rotateX(-Math.PI / 2);
   geometry.computeVertexNormals();
 
-  const mesh = new THREE.Mesh(geometry, material(color));
+  const mesh = new THREE.Mesh(geometry, mat);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
 
   return mesh;
 }
 
-function addHoleRims(group, positions, color = DARK_DETAIL) {
-  positions.forEach(({ x, z }) => {
-    // Thin rings on both faces. The center remains completely open.
-    for (const side of [-1, 1]) {
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(
-          HOLE_DIAMETER / 2 + 0.35,
-          0.22,
-          6,
-          32
-        ),
-        material(color)
-      );
+/* =========================================
+   SUBTLE MOULDED EDGE TEXTURE
+========================================= */
 
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(x, side * (THICKNESS / 2 + 0.05), z);
-      group.add(ring);
-    }
+function addHoleRims(group, holePositions) {
+  const rimMaterial = material("#b8bec6", 0.72);
+
+  holePositions.forEach(position => {
+    // A small rounded moulded ring around each hole.
+    // It stays inside the beam's 6.35 mm height.
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(HOLE_RADIUS + 0.12, 0.13, 8, 32),
+      rimMaterial
+    );
+
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(position.x, 3.02, position.z);
+    group.add(rim);
   });
 }
 
-function makeBeam(definition) {
+function addRaisedEdges(group, width, length) {
+  const edgeMaterial = material("#e5e7eb", 0.7);
+
+  // The raised-looking strips are inset into the beam's
+  // top surface, so they do not increase its total height.
+  const railHeight = 0.24;
+  const railWidth = 0.55;
+  const railY = 3.175 - railHeight / 2;
+
+  const straightLength = Math.max(1, length - width);
+
+  [-1, 1].forEach(side => {
+    const rail = new THREE.Mesh(
+      new THREE.BoxGeometry(railWidth, railHeight, straightLength),
+      edgeMaterial
+    );
+
+    rail.position.set(
+      side * (width / 2 - railWidth / 2 - 0.25),
+      railY,
+      0
+    );
+
+    group.add(rail);
+  });
+
+  // Small moulded end ridges follow the rounded ends.
+  const endRadius = width / 2;
+
+  if (length > width) {
+    [-1, 1].forEach(side => {
+      const endRidge = new THREE.Mesh(
+        new THREE.TorusGeometry(
+          endRadius - 0.45,
+          0.16,
+          8,
+          48,
+          Math.PI
+        ),
+        edgeMaterial
+      );
+
+      endRidge.rotation.x = Math.PI / 2;
+      endRidge.rotation.z = side === 1 ? 0 : Math.PI;
+      endRidge.position.set(
+        0,
+        3.02,
+        side * (length / 2 - endRadius)
+      );
+
+      group.add(endRidge);
+    });
+  }
+}
+
+/* =========================================
+   STRUCTURAL BEAMS
+========================================= */
+
+function makeBeam(definition, mat) {
   const width = definition.width * PITCH;
   const length = definition.length * PITCH;
 
-  const shape = roundedShape(width, length);
+  const shape = capsuleShape(width, length);
   const holePositions = [];
 
-  // Main rows of mounting holes.
-  const rows = definition.width === 1
-    ? [0]
-    : [-PITCH / 2, PITCH / 2];
-
-  rows.forEach(x => {
+  if (definition.width === 1) {
     for (let i = 0; i < definition.length; i++) {
-      const z = -length / 2 + PITCH / 2 + i * PITCH;
-      addRoundHole(shape, x, z);
-      holePositions.push({ x, z });
+      const shapeY = -length / 2 + PITCH / 2 + i * PITCH;
+
+      addHole(shape, 0, shapeY);
+      holePositions.push({ x: 0, z: -shapeY });
     }
-  });
 
-  // VEX 1x beams in these lengths have an extra centre hole.
-  if (definition.width === 1 && definition.length % 2 === 0) {
-    addRoundHole(shape, 0, 0);
-    holePositions.push({ x: 0, z: 0 });
-  }
+    // Additional centre hole on even-length 1x beams.
+    if (definition.length % 2 === 0) {
+      addHole(shape, 0, 0);
+      holePositions.push({ x: 0, z: 0 });
+    }
+  } else {
+    // Two outer rows of holes.
+    for (let row = 0; row < 2; row++) {
+      const x = -width / 2 + PITCH / 2 + row * PITCH;
 
-  // 2x beams have a third, offset centre row.
-  if (definition.width === 2) {
-    for (let i = 0; i < definition.length; i++) {
-      const z = -length / 2 + i * PITCH;
-      addRoundHole(shape, 0, z);
-      holePositions.push({ x: 0, z });
+      for (let i = 0; i < definition.length; i++) {
+        const shapeY = -length / 2 + PITCH / 2 + i * PITCH;
+
+        addHole(shape, x, shapeY);
+        holePositions.push({ x, z: -shapeY });
+      }
+    }
+
+    // Offset centre row.
+    for (let i = 0; i < definition.length - 1; i++) {
+      const shapeY = -length / 2 + PITCH + i * PITCH;
+
+      addHole(shape, 0, shapeY);
+      holePositions.push({ x: 0, z: -shapeY });
     }
   }
 
   const group = new THREE.Group();
-  group.add(extrudeStructuralShape(shape));
+
+  group.add(extrudedShape(shape, BEAM_THICKNESS, mat));
   addHoleRims(group, holePositions);
-
-  // Subtle molded ribs along the two faces.
-  for (const side of [-1, 1]) {
-    addBox(
-      group,
-      Math.max(1, width - 3),
-      0.35,
-      0.45,
-      0,
-      side * (THICKNESS / 2 + 0.08),
-      -length / 2 + 1,
-      GROOVE_COLOR
-    );
-
-    addBox(
-      group,
-      Math.max(1, width - 3),
-      0.35,
-      0.45,
-      0,
-      side * (THICKNESS / 2 + 0.08),
-      length / 2 - 1,
-      GROOVE_COLOR
-    );
-  }
+  addRaisedEdges(group, width, length);
 
   return group;
 }
 
-function makePlate(definition) {
+/* =========================================
+   PLATES
+========================================= */
+
+function makePlate(definition, mat) {
   const width = definition.width * PITCH;
   const length = definition.length * PITCH;
 
-  const shape = roundedShape(width, length, 2.5);
+  const shape = capsuleShape(width, length);
   const holePositions = [];
 
-  for (let xIndex = 0; xIndex < definition.width; xIndex++) {
-    for (let zIndex = 0; zIndex < definition.length; zIndex++) {
-      const x = -width / 2 + PITCH / 2 + xIndex * PITCH;
-      const z = -length / 2 + PITCH / 2 + zIndex * PITCH;
+  for (let row = 0; row < definition.width; row++) {
+    const x = -width / 2 + PITCH / 2 + row * PITCH;
 
-      addRoundHole(shape, x, z);
-      holePositions.push({ x, z });
+    for (let i = 0; i < definition.length; i++) {
+      const shapeY = -length / 2 + PITCH / 2 + i * PITCH;
+
+      addHole(shape, x, shapeY);
+      holePositions.push({ x, z: -shapeY });
     }
   }
 
   const group = new THREE.Group();
-  group.add(extrudeStructuralShape(shape, "#c9cfd8"));
-  addHoleRims(group, holePositions, "#929ba8");
 
-  // Reinforcement ribs along the underside.
-  for (let xIndex = 0; xIndex < definition.width; xIndex++) {
-    const x = -width / 2 + PITCH / 2 + xIndex * PITCH;
-
-    addBox(
-      group,
-      1.2,
-      1.0,
-      length - 5,
-      x,
-      -THICKNESS / 2 - 0.45,
-      0,
-      "#aeb6c1"
-    );
-  }
+  group.add(extrudedShape(shape, BEAM_THICKNESS, mat));
+  addHoleRims(group, holePositions);
+  addRaisedEdges(group, width, length);
 
   return group;
 }
@@ -441,160 +445,118 @@ function makePlate(definition) {
    HARDWARE
 ========================================= */
 
-function makePin() {
+function makePin(mat) {
   const group = new THREE.Group();
 
-  // Pin body.
-  addCylinder(group, 2.05, 12.7, 0, 0, 0, "#4c596a");
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.05, 2.05, 12.7, 24),
+    mat
+  );
 
-  // Retaining collar.
-  addCylinder(group, 3.8, 2.0, 0, 7.0, 0, "#8994a3");
+  shaft.castShadow = true;
+  group.add(shaft);
 
-  // Head.
-  addCylinder(group, 4.2, 2.0, 0, 8.8, 0, "#aeb6c2");
+  const head = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.15, 3.15, 2.2, 24),
+    mat
+  );
 
-  // Small molded grooves.
-  for (let y of [-4, -1, 2]) {
-    addCylinder(group, 2.2, 0.45, 0, y, 0, "#303b4a");
-  }
+  head.position.y = 7.45;
+  group.add(head);
 
   return group;
 }
 
-function makeAxle(definition) {
+function makeAxle(definition, mat) {
   const length = definition.length * PITCH;
   const group = new THREE.Group();
 
-  addBox(group, SHAFT_SIZE, length, SHAFT_SIZE, 0, 0, 0, "#b7bec9");
+  const shaft = new THREE.Mesh(
+    new THREE.BoxGeometry(SHAFT_SIZE, length, SHAFT_SIZE),
+    mat
+  );
 
-  // Slightly enlarged end caps.
-  addBox(group, 4.0, 1.0, 4.0, 0, length / 2, 0, "#8993a1");
-  addBox(group, 4.0, 1.0, 4.0, 0, -length / 2, 0, "#8993a1");
+  shaft.castShadow = true;
+  group.add(shaft);
 
   return group;
 }
 
 /* =========================================
-   GEARS
+   GEARS AND WHEELS
 ========================================= */
 
-function makeGear(definition) {
+function makeGear(definition, mat) {
   const teeth = definition.teeth;
-  const radius = teeth * 1.12;
+  const outerRadius = teeth === 12 ? 9 : 17;
 
   const shape = new THREE.Shape();
+  const toothCount = teeth * 4;
 
-  for (let i = 0; i < teeth * 4; i++) {
-    const angle = i / (teeth * 4) * Math.PI * 2;
-    const tooth = i % 4 === 1 || i % 4 === 2;
-    const r = tooth ? radius : radius * 0.9;
+  for (let i = 0; i < toothCount; i++) {
+    const angle = (i / toothCount) * Math.PI * 2;
+    const step = i % 4;
 
-    const x = Math.cos(angle) * r;
-    const y = Math.sin(angle) * r;
+    const radius = step === 0 || step === 1
+      ? outerRadius
+      : outerRadius * 0.88;
+
+    const x = Math.cos(angle) * radius;
+    const y = Math.sin(angle) * radius;
 
     if (i === 0) shape.moveTo(x, y);
     else shape.lineTo(x, y);
   }
 
   shape.closePath();
-
-  // Square shaft opening.
-  addSquareHole(shape, 0, 0);
-
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: 6.35,
-    bevelEnabled: false,
-    curveSegments: 24
-  });
-
-  geometry.translate(0, 0, -3.175);
-  geometry.rotateX(-Math.PI / 2);
+  addHole(shape, 0, 0, SHAFT_SIZE / 2);
 
   const group = new THREE.Group();
-  const mesh = new THREE.Mesh(geometry, material("#d2d6dc"));
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  group.add(mesh);
-
-  // Raised central hub.
-  const hub = new THREE.Mesh(
-    new THREE.CylinderGeometry(7.2, 7.2, 8, 32),
-    material("#929ba8")
-  );
-
-  hub.rotation.z = Math.PI / 2;
-  group.add(hub);
+  group.add(extrudedShape(shape, 6.35, mat));
 
   return group;
 }
 
-/* =========================================
-   WHEELS
-========================================= */
-
-function makeWheel(isTire = false) {
+function makeWheel(mat, withTire = false) {
   const group = new THREE.Group();
 
-  const radius = 25.4;
-  const width = 15;
+  const hubMaterial = material("#9ca3ad");
+  const darkMaterial = material("#262a30");
 
   const rim = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius, radius, width, 48),
-    material(isTire ? "#292d32" : "#c5ccd5")
+    new THREE.CylinderGeometry(19, 19, 12.7, 48),
+    mat
   );
 
   rim.rotation.z = Math.PI / 2;
   rim.castShadow = true;
-  rim.receiveShadow = true;
   group.add(rim);
 
   const hub = new THREE.Mesh(
-    new THREE.CylinderGeometry(9, 9, width + 2, 32),
-    material("#8d97a5")
+    new THREE.CylinderGeometry(5.5, 5.5, 14, 32),
+    hubMaterial
   );
 
   hub.rotation.z = Math.PI / 2;
   group.add(hub);
 
-  // Square axle socket.
-  const socket = new THREE.Mesh(
-    new THREE.BoxGeometry(width + 2, SHAFT_SIZE, SHAFT_SIZE),
-    material("#343d4a")
+  const hubRing = new THREE.Mesh(
+    new THREE.TorusGeometry(7, 1, 8, 32),
+    darkMaterial
   );
 
-  group.add(socket);
+  hubRing.rotation.y = Math.PI / 2;
+  group.add(hubRing);
 
-  if (isTire) {
-    // Tread rings around the circumference.
-    for (let i = 0; i < 18; i++) {
-      const angle = i / 18 * Math.PI * 2;
+  if (withTire) {
+    const tire = new THREE.Mesh(
+      new THREE.TorusGeometry(18, 5, 16, 48),
+      darkMaterial
+    );
 
-      const tread = new THREE.Mesh(
-        new THREE.BoxGeometry(18, 2.2, 3),
-        material("#41464d")
-      );
-
-      tread.position.set(
-        0,
-        Math.sin(angle) * (radius + 0.3),
-        Math.cos(angle) * (radius + 0.3)
-      );
-
-      tread.rotation.x = -angle;
-      group.add(tread);
-    }
-  } else {
-    // Molded spokes on the wheel face.
-    for (let i = 0; i < 8; i++) {
-      const spoke = new THREE.Mesh(
-        new THREE.BoxGeometry(2.4, 27, 3),
-        material("#9da7b5")
-      );
-
-      spoke.position.set(0, 0, 0);
-      spoke.rotation.x = i * Math.PI / 8;
-      group.add(spoke);
-    }
+    tire.rotation.y = Math.PI / 2;
+    tire.castShadow = true;
+    group.add(tire);
   }
 
   return group;
@@ -604,192 +566,111 @@ function makeWheel(isTire = false) {
    ELECTRONICS
 ========================================= */
 
-function makeMotor() {
+function makeBoxPart(width, height, depth, mat) {
   const group = new THREE.Group();
 
-  // Approximate outer motor dimensions:
-  // 56.9 x 50.8 x 25.4 mm.
-  addBox(group, 56.9, 25.4, 50.8, 0, 0, 0, "#515d6d");
-
-  // Motor casing seams.
-  addBox(group, 56.9, 1.0, 1.0, 0, 9, 24.8, "#788494");
-  addBox(group, 56.9, 1.0, 1.0, 0, -9, 24.8, "#788494");
-
-  // Output housing.
-  addCylinder(group, 11, 8, 0, 0, 29.0, "#9ca6b3");
-
-  // Square output socket.
-  addBox(group, SHAFT_SIZE, 10, SHAFT_SIZE, 0, 0, 37, "#303944");
-
-  // Mounting holes.
-  for (const x of [-19.05, 19.05]) {
-    addCylinder(group, 2.1, 2, x, 13, 12, "#252d37");
-  }
-
-  // Smart port.
-  addBox(group, 11, 7, 8, 20, -3, -26, "#252c35");
-  addBox(group, 7, 2, 2, 20, 1, -30, "#d1b62c");
-
-  return group;
-}
-
-function makeBrain() {
-  const group = new THREE.Group();
-
-  addBox(group, 65, 25, 48, 0, 0, 0, "#343e4d");
-
-  // Screen.
-  addBox(group, 28, 2, 18, 0, 13.5, 0, "#a5c9dc");
-  addBox(group, 24, 0.8, 14, 0, 14.6, 0, "#263f51");
-
-  // Buttons.
-  for (let i = 0; i < 3; i++) {
-    addCylinder(group, 2.4, 1.4, -15 + i * 15, 13.5, 14, "#d7dce4");
-  }
-
-  // Smart ports along the sides.
-  for (let i = 0; i < 6; i++) {
-    addBox(group, 4, 6, 4, -27 + i * 10.8, -3, 25, "#171e28");
-  }
-
-  // Top indicator.
-  addBox(group, 8, 1.5, 4, 0, 13.2, -17, "#f5d52a");
-
-  return group;
-}
-
-function makeBattery() {
-  const group = new THREE.Group();
-
-  addBox(group, 48, 20, 30, 0, 0, 0, "#444e5d");
-
-  // Battery casing details.
-  addBox(group, 40, 1, 24, 0, 10.5, 0, "#6f7b8b");
-  addBox(group, 12, 2, 7, 0, 12, 0, "#f5d52a");
-
-  // Connector.
-  addBox(group, 12, 5, 8, 0, 0, -19, "#222a35");
-
-  return group;
-}
-
-function makeSensor() {
-  const group = new THREE.Group();
-
-  addBox(group, 30, 22, 24, 0, 0, 0, "#414d5c");
-
-  // Sensor lens.
-  const lens = new THREE.Mesh(
-    new THREE.CylinderGeometry(7, 7, 3, 32),
-    material("#64aaff", 0.2)
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(width, height, depth),
+    mat
   );
 
-  lens.rotation.x = Math.PI / 2;
-  lens.position.set(0, 0, 13);
-  group.add(lens);
-
-  // Small indicator.
-  addCylinder(group, 2, 2, 10, 8, 13, "#f5d52a");
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
 
   return group;
 }
 
-/* =========================================
-   PART FACTORY
-========================================= */
+function buildPart(definition, color = "#d9dce0") {
+  const mat = material(color);
 
-function makePart(definition) {
   switch (definition.type) {
     case "beam":
-      return makeBeam(definition);
+      return makeBeam(definition, mat);
     case "plate":
-      return makePlate(definition);
+      return makePlate(definition, mat);
     case "pin":
-      return makePin();
+      return makePin(mat);
     case "axle":
-      return makeAxle(definition);
+      return makeAxle(definition, mat);
     case "gear":
-      return makeGear(definition);
+      return makeGear(definition, mat);
     case "wheel":
-      return makeWheel(false);
+      return makeWheel(mat, false);
     case "tire":
-      return makeWheel(true);
+      return makeWheel(mat, true);
     case "motor":
-      return makeMotor();
+      return makeBoxPart(38, 38, 38, mat);
     case "brain":
-      return makeBrain();
+      return makeBoxPart(58, 25, 48, mat);
     case "battery":
-      return makeBattery();
+      return makeBoxPart(45, 18, 28, mat);
     case "sensor":
-      return makeSensor();
+      return makeBoxPart(24, 18, 20, mat);
     default:
-      return new THREE.Group();
+      return makeBoxPart(12.7, 6.35, 12.7, mat);
   }
-}
-
-/* =========================================
-   GRID SNAPPING
-========================================= */
-
-function getBaseHeight(object) {
-  const type = object.userData.definition?.type;
-
-  if (type === "beam" || type === "plate") {
-    return THICKNESS / 2;
-  }
-
-  return 0;
-}
-
-function snapPosition(object) {
-  // Horizontal mounting points:
-  object.position.x =
-    Math.round(object.position.x / PITCH) * PITCH;
-
-  object.position.z =
-    Math.round(object.position.z / PITCH) * PITCH;
-
-  // Vertical mounting levels:
-  const base = getBaseHeight(object);
-
-  object.position.y =
-    base +
-    Math.round((object.position.y - base) / VERTICAL_SNAP) *
-    VERTICAL_SNAP;
-}
-
-function snapAllParts() {
-  selectable.forEach(snapPosition);
 }
 
 /* =========================================
    PART MANAGEMENT
 ========================================= */
 
-function addPart(definition, position = null) {
-  const object = makePart(definition);
+function getPartHeight(definition) {
+  if (definition.type === "beam" || definition.type === "plate") {
+    return BEAM_THICKNESS;
+  }
+
+  return VERTICAL_PITCH;
+}
+
+function addPart(definition, position = null, shouldSelect = true) {
+  const object = buildPart(definition);
 
   object.userData.isPartRoot = true;
-  object.userData.partId = nextId++;
   object.userData.partName = definition.name;
   object.userData.definition = { ...definition };
+  object.userData.partId = nextId++;
   object.userData.imported = false;
 
   object.position.set(
     position?.x ?? 0,
-    position?.y ?? getBaseHeight({ userData: { definition } }) + 0,
+    position?.y ?? getPartHeight(definition) / 2,
     position?.z ?? 0
   );
-
-  if (snapEnabled) snapPosition(object);
 
   scene.add(object);
   selectable.push(object);
 
-  updateTree();
+  if (shouldSelect) selectObject(object);
+
   updateEmptyHint();
+  updateAssemblyTree();
 
   return object;
+}
+
+function addImportedObject(object, name) {
+  const wrapper = new THREE.Group();
+  wrapper.add(object);
+
+  wrapper.userData.isPartRoot = true;
+  wrapper.userData.partName = name;
+  wrapper.userData.definition = {
+    name,
+    category: "Imported",
+    type: "imported"
+  };
+  wrapper.userData.partId = nextId++;
+  wrapper.userData.imported = true;
+
+  scene.add(wrapper);
+  selectable.push(wrapper);
+
+  recordHistory();
+  selectObject(wrapper);
+  updateEmptyHint();
+  updateAssemblyTree();
 }
 
 function removePart(object) {
@@ -799,13 +680,16 @@ function removePart(object) {
   scene.remove(object);
 
   const index = selectable.indexOf(object);
-  if (index >= 0) selectable.splice(index, 1);
+  if (index !== -1) selectable.splice(index, 1);
+
+  object.traverse(child => {
+    if (child.geometry) child.geometry.dispose();
+  });
 
   selected = null;
-
   updateInspector();
-  updateTree();
   updateEmptyHint();
+  updateAssemblyTree();
   setStatus("Part deleted");
 }
 
@@ -815,21 +699,19 @@ function duplicateSelected() {
   const definition = selected.userData.definition;
 
   if (!definition || definition.type === "imported") {
-    setStatus("Imported model duplication is not available yet");
+    setStatus("This imported model cannot be duplicated here");
     return;
   }
 
   recordHistory();
 
-  const copy = addPart(definition, {
+  const clone = addPart(definition, {
     x: selected.position.x + PITCH,
     y: selected.position.y,
     z: selected.position.z + PITCH
   });
 
-  copy.rotation.copy(selected.rotation);
-  selectObject(copy);
-
+  clone.rotation.copy(selected.rotation);
   setStatus("Part duplicated");
 }
 
@@ -840,47 +722,14 @@ function duplicateSelected() {
 function selectObject(object) {
   selected = object || null;
 
-  if (!selected || currentTool === "select") {
-    transform.detach();
-  } else {
+  if (selected && currentTool !== "select") {
     transform.attach(selected);
-    transform.setMode(currentTool);
+  } else {
+    transform.detach();
   }
 
-  $("noSelection").hidden = !!selected;
-  $("selectionPanel").hidden = !selected;
-
   updateInspector();
-  updateTree();
-  updateEmptyHint();
-
-  setStatus(
-    selected
-      ? `Selected ${selected.userData.partName}`
-      : "Ready · No part selected"
-  );
-}
-
-function getObjectColor(object) {
-  let result = "#d2d6dc";
-
-  object.traverse(child => {
-    if (child.isMesh && child.material?.color) {
-      result = "#" + child.material.color.getHexString();
-    }
-  });
-
-  return result;
-}
-
-function setObjectColor(object, color) {
-  object.traverse(child => {
-    if (!child.isMesh || !child.material) return;
-
-    const clone = child.material.clone();
-    clone.color.set(color);
-    child.material = clone;
-  });
+  updateAssemblyTree();
 }
 
 function updateInspector() {
@@ -895,23 +744,41 @@ function updateInspector() {
 
   $("partName").value = selected.userData.partName || "Part";
 
-  const values = {
-    posX: selected.position.x,
-    posY: selected.position.y,
-    posZ: selected.position.z,
-    rotX: THREE.MathUtils.radToDeg(selected.rotation.x),
-    rotY: THREE.MathUtils.radToDeg(selected.rotation.y),
-    rotZ: THREE.MathUtils.radToDeg(selected.rotation.z),
-    scaleX: selected.scale.x,
-    scaleY: selected.scale.y,
-    scaleZ: selected.scale.z
-  };
+  $("posX").value = selected.position.x.toFixed(2);
+  $("posY").value = selected.position.y.toFixed(2);
+  $("posZ").value = selected.position.z.toFixed(2);
 
-  Object.entries(values).forEach(([id, value]) => {
-    $(id).value = Number(value.toFixed(2));
+  $("rotX").value = THREE.MathUtils.radToDeg(selected.rotation.x).toFixed(1);
+  $("rotY").value = THREE.MathUtils.radToDeg(selected.rotation.y).toFixed(1);
+  $("rotZ").value = THREE.MathUtils.radToDeg(selected.rotation.z).toFixed(1);
+
+  $("scaleX").value = selected.scale.x.toFixed(2);
+  $("scaleY").value = selected.scale.y.toFixed(2);
+  $("scaleZ").value = selected.scale.z.toFixed(2);
+
+  const mesh = selected.children.find(child => child.isMesh);
+
+  if (mesh?.material?.color) {
+    $("partColor").value = `#${mesh.material.color.getHexString()}`;
+  }
+}
+
+function setObjectColor(object, color) {
+  object.traverse(child => {
+    if (!child.isMesh) return;
+
+    const materials = Array.isArray(child.material)
+      ? child.material.map(item => item.clone())
+      : child.material.clone();
+
+    if (Array.isArray(materials)) {
+      materials.forEach(item => item.color.set(color));
+    } else {
+      materials.color.set(color);
+    }
+
+    child.material = materials;
   });
-
-  $("partColor").value = getObjectColor(selected);
 }
 
 $("applyBtn").addEventListener("click", () => {
@@ -919,7 +786,7 @@ $("applyBtn").addEventListener("click", () => {
 
   recordHistory();
 
-  selected.userData.partName = $("partName").value || "Unnamed part";
+  selected.userData.partName = $("partName").value;
 
   selected.position.set(
     Number($("posX").value) || 0,
@@ -939,13 +806,59 @@ $("applyBtn").addEventListener("click", () => {
     Math.max(0.1, Number($("scaleZ").value) || 1)
   );
 
-  if (snapEnabled) snapPosition(selected);
-
   setObjectColor(selected, $("partColor").value);
+  updateInspector();
+  updateAssemblyTree();
+  setStatus("Properties applied");
+});
+
+/* =========================================
+   ACCURATE VERTICAL AND HORIZONTAL SNAPPING
+========================================= */
+
+function snapPart(object) {
+  // Horizontal hole-grid spacing.
+  object.position.x =
+    Math.round(object.position.x / PITCH) * PITCH;
+
+  object.position.z =
+    Math.round(object.position.z / PITCH) * PITCH;
+
+  /*
+    Find the actual lowest point of the model.
+
+    This is important: snapping the object's centre
+    alone can create gaps when models have different
+    origins or slightly different geometry.
+  */
+  object.updateMatrixWorld(true);
+
+  const bounds = new THREE.Box3().setFromObject(object);
+  const bottomOffset = bounds.min.y - object.position.y;
+
+  const currentBottom = object.position.y + bottomOffset;
+  const snappedBottom =
+    Math.round(currentBottom / VERTICAL_PITCH) * VERTICAL_PITCH;
+
+  object.position.y = snappedBottom - bottomOffset;
+}
+
+function snapAllParts() {
+  selectable.forEach(snapPart);
+}
+
+$("snapBtn").addEventListener("click", () => {
+  snapEnabled = !snapEnabled;
+  $("snapBtn").classList.toggle("active", snapEnabled);
+
+  if (snapEnabled) {
+    snapAllParts();
+    setStatus("12.7 mm horizontal / 6.35 mm vertical snapping");
+  } else {
+    setStatus("Snapping disabled");
+  }
 
   updateInspector();
-  updateTree();
-  setStatus("Part properties applied");
 });
 
 /* =========================================
@@ -961,47 +874,77 @@ function setTool(tool) {
 
   if (tool === "select") {
     transform.detach();
+    orbit.enabled = true;
   } else {
-    transform.setMode(tool);
+    transform.setMode(tool === "translate" ? "translate" : tool);
 
-    if (selected) {
-      transform.attach(selected);
-    }
+    if (selected) transform.attach(selected);
   }
 
   setStatus(`${tool} tool selected`);
 }
 
 document.querySelectorAll("[data-tool]").forEach(button => {
-  button.addEventListener("click", () => setTool(button.dataset.tool));
+  button.addEventListener("click", () => {
+    setTool(button.dataset.tool);
+  });
+});
+
+$("gridBtn").addEventListener("click", () => {
+  gridVisible = !gridVisible;
+  grid.visible = gridVisible;
+  axes.visible = gridVisible;
+  $("gridBtn").classList.toggle("active", gridVisible);
+});
+
+$("duplicateBtn").addEventListener("click", duplicateSelected);
+
+$("deleteBtn").addEventListener("click", () => {
+  if (!selected) return;
+
+  recordHistory();
+  removePart(selected);
 });
 
 /* =========================================
-   GRID AND SNAP BUTTONS
+   VIEWPORT SELECTION
 ========================================= */
 
-$("gridBtn").addEventListener("click", event => {
-  grid.visible = !grid.visible;
-  axes.visible = grid.visible;
-  event.currentTarget.classList.toggle("active", grid.visible);
-});
+function updatePointer(event) {
+  const rect = renderer.domElement.getBoundingClientRect();
 
-$("snapBtn").addEventListener("click", event => {
-  snapEnabled = !snapEnabled;
-  event.currentTarget.classList.toggle("active", snapEnabled);
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+}
 
-  if (snapEnabled) {
-    snapAllParts();
-    setStatus("Snap enabled · X/Z 12.7 mm · Y 6.35 mm");
-  } else {
-    setStatus("Snap disabled");
+function onPointerDown(event) {
+  if (event.button !== 0) return;
+
+  updatePointer(event);
+  raycaster.setFromCamera(pointer, camera);
+
+  const hits = raycaster.intersectObjects(selectable, true);
+
+  if (!hits.length) {
+    selectObject(null);
+    return;
   }
 
-  updateInspector();
-});
+  let root = hits[0].object;
+
+  while (root && !root.userData.isPartRoot) {
+    root = root.parent;
+  }
+
+  if (root?.userData.isPartRoot) {
+    selectObject(root);
+  }
+}
+
+renderer.domElement.addEventListener("pointerdown", onPointerDown);
 
 /* =========================================
-   DRAGGING PARTS FROM THE LIBRARY
+   DRAG AND DROP
 ========================================= */
 
 viewport.addEventListener("dragover", event => {
@@ -1017,11 +960,7 @@ viewport.addEventListener("drop", event => {
 
   if (!definition) return;
 
-  const rect = renderer.domElement.getBoundingClientRect();
-
-  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
+  updatePointer(event);
   raycaster.setFromCamera(pointer, camera);
 
   const point = new THREE.Vector3();
@@ -1032,92 +971,62 @@ viewport.addEventListener("drop", event => {
 
   const object = addPart(definition, {
     x: point.x,
-    y: getBaseHeight({ userData: { definition } }),
+    y: getPartHeight(definition) / 2,
     z: point.z
   });
 
+  if (snapEnabled) snapPart(object);
+
   selectObject(object);
-  setStatus(`${definition.name} placed`);
+  setStatus(`${definition.name} added`);
 });
-
-/* =========================================
-   SELECT OBJECTS IN VIEWPORT
-========================================= */
-
-function onPointerDown(event) {
-  if (event.button !== 0) return;
-  if (transform.dragging) return;
-
-  const rect = renderer.domElement.getBoundingClientRect();
-
-  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-  raycaster.setFromCamera(pointer, camera);
-
-  const hits = raycaster.intersectObjects(selectable, true);
-
-  if (!hits.length) {
-    selectObject(null);
-    return;
-  }
-
-  let object = hits[0].object;
-
-  while (object && !object.userData.isPartRoot) {
-    object = object.parent;
-  }
-
-  if (object) selectObject(object);
-}
-
-renderer.domElement.addEventListener("pointerdown", onPointerDown);
 
 /* =========================================
    ASSEMBLY TREE
 ========================================= */
 
-function updateTree() {
+function updateAssemblyTree() {
   const tree = $("assemblyTree");
   tree.innerHTML = "";
 
   $("treeCount").textContent = `${selectable.length} PARTS`;
 
   if (!selectable.length) {
-    tree.innerHTML =
-      '<div class="tree-empty">Your assembly will appear here.</div>';
+    tree.innerHTML = '<div class="tree-empty">Your assembly will appear here.</div>';
     return;
   }
 
   selectable.forEach(object => {
-    const item = document.createElement("div");
-    item.className =
-      "tree-item" + (object === selected ? " selected" : "");
+    const row = document.createElement("div");
+    row.className = "tree-item";
+
+    if (object === selected) row.classList.add("selected");
+
+    const icon = document.createElement("span");
+    icon.textContent = "◇";
 
     const name = document.createElement("span");
-    name.textContent = "◇  " + object.userData.partName;
+    name.textContent = object.userData.partName || "Part";
 
-    const remove = document.createElement("button");
-    remove.textContent = "×";
-    remove.title = "Delete part";
+    const deleteButton = document.createElement("button");
+    deleteButton.textContent = "×";
 
-    item.append(name, remove);
+    row.append(icon, name, deleteButton);
 
-    item.addEventListener("click", () => selectObject(object));
+    row.addEventListener("click", () => selectObject(object));
 
-    remove.addEventListener("click", event => {
+    deleteButton.addEventListener("click", event => {
       event.stopPropagation();
       recordHistory();
       removePart(object);
     });
 
-    tree.appendChild(item);
+    tree.appendChild(row);
   });
 }
 
 function updateEmptyHint() {
-  $("emptyHint").style.display =
-    selectable.length === 0 ? "block" : "none";
+  $("emptyHint").hidden = selectable.length > 0;
 }
 
 /* =========================================
@@ -1128,39 +1037,41 @@ const stlLoader = new STLLoader();
 const gltfLoader = new GLTFLoader();
 
 $("modelFile").addEventListener("change", async event => {
-  const files = Array.from(event.target.files || []);
-
-  for (const file of files) {
+  for (const file of [...event.target.files]) {
     const extension = file.name.split(".").pop().toLowerCase();
 
     try {
       if (extension === "stl") {
         const geometry = stlLoader.parse(await file.arrayBuffer());
         geometry.computeVertexNormals();
+        geometry.computeBoundingBox();
+
+        const center = new THREE.Vector3();
+        geometry.boundingBox.getCenter(center);
+        geometry.translate(-center.x, -center.y, -center.z);
 
         const mesh = new THREE.Mesh(
           geometry,
-          material("#c9cdd4")
+          material("#d9dce0")
         );
 
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
+        addImportedObject(mesh, file.name);
+      }
 
-        finishImportedModel(mesh, file.name);
-      } else if (extension === "glb" || extension === "gltf") {
+      if (extension === "glb" || extension === "gltf") {
         const url = URL.createObjectURL(file);
 
         gltfLoader.load(
           url,
           gltf => {
-            finishImportedModel(gltf.scene, file.name);
+            addImportedObject(gltf.scene, file.name);
             URL.revokeObjectURL(url);
           },
           undefined,
           error => {
             console.error(error);
+            setStatus(`Could not load ${file.name}`);
             URL.revokeObjectURL(url);
-            setStatus(`Could not import ${file.name}`);
           }
         );
       }
@@ -1173,63 +1084,42 @@ $("modelFile").addEventListener("change", async event => {
   event.target.value = "";
 });
 
-function finishImportedModel(model, filename) {
-  const wrapper = new THREE.Group();
-  wrapper.add(model);
-
-  wrapper.userData.isPartRoot = true;
-  wrapper.userData.partId = nextId++;
-  wrapper.userData.partName = filename.replace(/\.[^/.]+$/, "");
-  wrapper.userData.definition = {
-    name: wrapper.userData.partName,
-    type: "imported",
-    category: "Imported"
-  };
-  wrapper.userData.imported = true;
-
-  const bounds = new THREE.Box3().setFromObject(wrapper);
-  const center = bounds.getCenter(new THREE.Vector3());
-
-  wrapper.position.sub(center);
-
-  scene.add(wrapper);
-  selectable.push(wrapper);
-
-  selectObject(wrapper);
-  updateTree();
-  updateEmptyHint();
-
-  setStatus(`Imported ${filename}`);
-}
-
 /* =========================================
-   SAVE AND LOAD
+   SAVE / LOAD
 ========================================= */
 
-function projectData() {
+function serializeProject() {
   return {
-    version: 3,
-    name: $("projectName").value,
+    version: 4,
+    projectName: $("projectName").value,
     pitch: PITCH,
-    thickness: THICKNESS,
+    verticalPitch: VERTICAL_PITCH,
+
     parts: selectable
       .filter(object => !object.userData.imported)
       .map(object => ({
         definition: object.userData.definition,
         name: object.userData.partName,
         position: object.position.toArray(),
-        rotation: object.rotation.toArray().slice(0, 3),
+        rotation: object.rotation.toArray(),
         scale: object.scale.toArray(),
         color: getObjectColor(object)
       }))
   };
 }
 
-function downloadFile(content, filename, type) {
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
+function getObjectColor(object) {
+  const mesh = object.children.find(child => child.isMesh);
 
+  if (!mesh?.material?.color) return "#d9dce0";
+
+  return `#${mesh.material.color.getHexString()}`;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
+
   link.href = url;
   link.download = filename;
   link.click();
@@ -1238,22 +1128,21 @@ function downloadFile(content, filename, type) {
 }
 
 $("saveBtn").addEventListener("click", () => {
-  const data = projectData();
+  const data = serializeProject();
 
-  downloadFile(
-    JSON.stringify(data, null, 2),
-    `${data.name || "BetaCAD"}.json`,
-    "application/json"
+  downloadBlob(
+    new Blob([JSON.stringify(data, null, 2)], {
+      type: "application/json"
+    }),
+    `${$("projectName").value || "BetaCAD"}.json`
   );
-
-  if (selectable.some(object => object.userData.imported)) {
-    alert("Imported models are not embedded in JSON. Keep their original files and import them again when reopening.");
-  }
 
   setStatus("Project saved");
 });
 
-$("loadBtn").addEventListener("click", () => $("projectFile").click());
+$("loadBtn").addEventListener("click", () => {
+  $("projectFile").click();
+});
 
 $("projectFile").addEventListener("change", async event => {
   const file = event.target.files[0];
@@ -1277,40 +1166,34 @@ function restoreProject(data) {
   transform.detach();
 
   [...selectable].forEach(object => scene.remove(object));
-  selectable.length = 0;
 
+  selectable.length = 0;
   selected = null;
   nextId = 1;
 
-  $("projectName").value = data.name || "Untitled Robot";
+  $("projectName").value = data.projectName || "Untitled Robot";
 
-  for (const saved of data.parts || []) {
-    const definition = saved.definition || partDefinitions.find(
-      part => part.name === saved.name
-    );
+  (data.parts || []).forEach(saved => {
+    if (!saved.definition) return;
 
-    if (!definition) continue;
-
-    const object = addPart(definition, {
+    const object = addPart(saved.definition, {
       x: saved.position?.[0] ?? 0,
-      y: saved.position?.[1] ?? getBaseHeight({
-        userData: { definition }
-      }),
+      y: saved.position?.[1] ?? 0,
       z: saved.position?.[2] ?? 0
-    });
+    }, false);
 
     object.rotation.fromArray(saved.rotation || [0, 0, 0]);
     object.scale.fromArray(saved.scale || [1, 1, 1]);
-    object.userData.partName = saved.name || definition.name;
+    object.userData.partName = saved.name || saved.definition.name;
 
-    if (saved.color) setObjectColor(object, saved.color);
-  }
+    setObjectColor(object, saved.color || "#d9dce0");
+  });
 
   restoring = false;
 
   selectObject(null);
-  updateTree();
   updateEmptyHint();
+  updateAssemblyTree();
 }
 
 /* =========================================
@@ -1320,7 +1203,7 @@ function restoreProject(data) {
 function recordHistory() {
   if (restoring) return;
 
-  history.push(JSON.stringify(projectData()));
+  history.push(JSON.stringify(serializeProject()));
 
   if (history.length > 40) history.shift();
 
@@ -1330,8 +1213,7 @@ function recordHistory() {
 function undo() {
   if (!history.length) return;
 
-  future.push(JSON.stringify(projectData()));
-
+  future.push(JSON.stringify(serializeProject()));
   restoreProject(JSON.parse(history.pop()));
   setStatus("Undo");
 }
@@ -1339,27 +1221,13 @@ function undo() {
 function redo() {
   if (!future.length) return;
 
-  history.push(JSON.stringify(projectData()));
-
+  history.push(JSON.stringify(serializeProject()));
   restoreProject(JSON.parse(future.pop()));
   setStatus("Redo");
 }
 
 $("undoBtn").addEventListener("click", undo);
 $("redoBtn").addEventListener("click", redo);
-
-/* =========================================
-   DELETE / DUPLICATE
-========================================= */
-
-$("deleteBtn").addEventListener("click", () => {
-  if (!selected) return;
-
-  recordHistory();
-  removePart(selected);
-});
-
-$("duplicateBtn").addEventListener("click", duplicateSelected);
 
 /* =========================================
    STL EXPORT
@@ -1374,12 +1242,11 @@ $("exportBtn").addEventListener("click", () => {
   scene.updateMatrixWorld(true);
 
   const exporter = new STLExporter();
-  const result = exporter.parse(scene, { binary: true });
+  const output = exporter.parse(scene, { binary: true });
 
-  downloadFile(
-    result,
-    `${$("projectName").value || "BetaCAD"}.stl`,
-    "application/octet-stream"
+  downloadBlob(
+    new Blob([output], { type: "application/octet-stream" }),
+    `${$("projectName").value || "BetaCAD"}.stl`
   );
 
   setStatus("STL exported");
@@ -1406,19 +1273,19 @@ window.addEventListener("keydown", event => {
     }
   }
 
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
-    event.preventDefault();
-    undo();
-  }
-
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "d") {
     event.preventDefault();
     duplicateSelected();
   }
+
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+    event.preventDefault();
+    undo();
+  }
 });
 
 /* =========================================
-   STATUS / RENDERING
+   STATUS / RENDER
 ========================================= */
 
 function setStatus(message) {
@@ -1449,16 +1316,16 @@ function animate() {
 ========================================= */
 
 renderLibrary();
-updateInspector();
-updateTree();
 updateEmptyHint();
+updateAssemblyTree();
+updateInspector();
 resizeRenderer();
 animate();
 
-setStatus("Ready · X/Z 12.7 mm · Y 6.35 mm");
+setStatus("Ready · 12.7 mm pitch · 6.35 mm vertical pitch");
 
 console.log("BetaCAD loaded");
-console.log("Hole spacing:", PITCH, "mm");
+console.log("Horizontal pitch:", PITCH, "mm");
+console.log("Vertical pitch:", VERTICAL_PITCH, "mm");
+console.log("Beam thickness:", BEAM_THICKNESS, "mm");
 console.log("Hole diameter:", HOLE_DIAMETER, "mm");
-console.log("Structural thickness:", THICKNESS, "mm");
-console.log("Vertical snap:", VERTICAL_SNAP, "mm");
