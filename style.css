@@ -216,10 +216,6 @@ button {
   cursor: grab;
 }
 
-.part-card:active {
-  cursor: grabbing;
-}
-
 .part-card:hover {
   background: var(--panel2);
   border-color: var(--border);
@@ -304,11 +300,7 @@ button {
   color: #aab2bf;
   padding: 8px 9px;
   border-radius: 5px;
-  font-size: 12px;
-}
-
-.tool span {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .tool.active {
@@ -569,10 +561,6 @@ button {
   color: #8590a0;
 }
 
-.tree-item button:hover {
-  color: var(--danger);
-}
-
 [hidden] {
   display: none !important;
 }
@@ -589,10 +577,6 @@ button {
   .topbar {
     gap: 10px;
     padding: 0 12px;
-  }
-
-  .top-actions button {
-    padding: 8px;
   }
 }
 
@@ -626,10 +610,6 @@ button {
 
   .sidebar {
     max-height: 310px;
-  }
-
-  .parts-list {
-    min-height: 100px;
   }
 
   .viewport-panel {
