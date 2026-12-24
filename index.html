@@ -28,14 +28,14 @@
 
     <div class="project">
       <span class="project-label">PROJECT</span>
-      <input id="projectName" value="Untitled Robot" aria-label="Project name">
+      <input id="projectName" value="Untitled Robot">
     </div>
 
     <div class="top-actions">
-      <button id="undoBtn" title="Undo">↶</button>
-      <button id="redoBtn" title="Redo">↷</button>
-      <button id="saveBtn" class="secondary">Save JSON</button>
-      <button id="loadBtn" class="secondary">Open JSON</button>
+      <button id="undoBtn">↶</button>
+      <button id="redoBtn">↷</button>
+      <button id="saveBtn">Save JSON</button>
+      <button id="loadBtn">Open JSON</button>
       <button id="exportBtn" class="primary">Export STL</button>
       <input id="projectFile" type="file" accept=".json" hidden>
     </div>
@@ -53,7 +53,7 @@
 
       <input id="partSearch" class="search" placeholder="Search parts...">
 
-      <div class="categories" id="categories">
+      <div class="categories">
         <button class="category active" data-category="All">All</button>
         <button class="category" data-category="Structure">Structure</button>
         <button class="category" data-category="Motion">Motion</button>
@@ -65,27 +65,27 @@
 
       <div class="import-area">
         <div class="eyebrow">YOUR CAD MODELS</div>
-        <p>Import external VEX models in STL, GLB or GLTF format.</p>
+        <p>Import detailed VEX models in STL, GLB or GLTF format.</p>
         <label for="modelFile" class="import-button">＋ Import 3D model</label>
         <input id="modelFile" type="file" accept=".stl,.glb,.gltf" multiple hidden>
-        <small>STEP files need to be converted before importing.</small>
+        <small>STEP files must be converted before importing.</small>
       </div>
     </aside>
 
     <section class="viewport-panel">
       <div class="toolbar">
         <div class="tool-group">
-          <button class="tool active" data-tool="select">↖ <span>Select</span></button>
-          <button class="tool" data-tool="translate">✥ <span>Move</span></button>
-          <button class="tool" data-tool="rotate">⟳ <span>Rotate</span></button>
-          <button class="tool" data-tool="scale">⤢ <span>Scale</span></button>
+          <button class="tool active" data-tool="select">↖ Select</button>
+          <button class="tool" data-tool="translate">✥ Move</button>
+          <button class="tool" data-tool="rotate">⟳ Rotate</button>
+          <button class="tool" data-tool="scale">⤢ Scale</button>
         </div>
 
         <div class="tool-group">
-          <button id="gridBtn" class="tool active">▦ <span>Grid</span></button>
-          <button id="snapBtn" class="tool active">⌗ <span>Snap</span></button>
-          <button id="duplicateBtn" class="tool">▢ <span>Duplicate</span></button>
-          <button id="deleteBtn" class="tool danger">× <span>Delete</span></button>
+          <button id="gridBtn" class="tool active">▦ Grid</button>
+          <button id="snapBtn" class="tool active">⌗ Snap</button>
+          <button id="duplicateBtn" class="tool">▢ Duplicate</button>
+          <button id="deleteBtn" class="tool danger">× Delete</button>
         </div>
       </div>
 
@@ -100,13 +100,13 @@
         <div id="emptyHint" class="empty-hint">
           <div class="hint-icon">＋</div>
           <strong>Empty workspace</strong>
-          <span>Click a part or drag it from the library onto the grid.</span>
+          <span>Click or drag a part from the library onto the grid.</span>
         </div>
       </div>
 
       <div class="viewport-footer">
-        <span id="statusText">Ready · No part selected</span>
-        <span>MM · 12.7 MM VEX PITCH</span>
+        <span id="statusText">Ready</span>
+        <span>MM · 12.7 MM PITCH · 6.35 MM HEIGHT</span>
       </div>
     </section>
 
@@ -121,7 +121,7 @@
       <div id="noSelection" class="no-selection">
         <div class="selection-icon">◇</div>
         <strong>Nothing selected</strong>
-        <p>Select a part in the workspace to edit its properties.</p>
+        <p>Select a part to edit its properties.</p>
       </div>
 
       <div id="selectionPanel" hidden>
@@ -131,7 +131,7 @@
         <label class="field-label">POSITION (MM)</label>
         <div class="xyz-grid">
           <label>X<input id="posX" type="number" step="1"></label>
-          <label>Y<input id="posY" type="number" step="1"></label>
+          <label>Y<input id="posY" type="number" step="0.1"></label>
           <label>Z<input id="posZ" type="number" step="1"></label>
         </div>
 
@@ -144,13 +144,13 @@
 
         <label class="field-label">SCALE</label>
         <div class="xyz-grid">
-          <label>X<input id="scaleX" type="number" step="0.1" min="0.1"></label>
-          <label>Y<input id="scaleY" type="number" step="0.1" min="0.1"></label>
-          <label>Z<input id="scaleZ" type="number" step="0.1" min="0.1"></label>
+          <label>X<input id="scaleX" type="number" step="0.1"></label>
+          <label>Y<input id="scaleY" type="number" step="0.1"></label>
+          <label>Z<input id="scaleZ" type="number" step="0.1"></label>
         </div>
 
         <label class="field-label">PART COLOR</label>
-        <input id="partColor" type="color" value="#d2d6dc" class="color-input">
+        <input id="partColor" type="color" value="#d9dce0" class="color-input">
         <button id="applyBtn" class="apply-button">Apply changes</button>
       </div>
 
