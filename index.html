@@ -4,12 +4,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
   <title>BetaCAD | Team 839B</title>
 
   <link rel="stylesheet" href="style.css">
 
-  <!-- Three.js import map: fixes module loading -->
+  <!-- Three.js module import map -->
   <script type="importmap">
   {
     "imports": {
@@ -23,7 +22,6 @@
 <body>
 
   <header class="topbar">
-
     <div class="brand">
       <div class="brand-mark">β</div>
       <div>
@@ -45,12 +43,11 @@
       <button id="exportBtn" class="primary">Export STL</button>
       <input id="projectFile" type="file" accept=".json" hidden>
     </div>
-
   </header>
 
   <main class="workspace">
 
-    <!-- LEFT SIDEBAR -->
+    <!-- PARTS LIBRARY -->
     <aside class="sidebar">
 
       <div class="panel-heading">
@@ -79,10 +76,7 @@
 
       <div class="import-area">
         <div class="eyebrow">YOUR CAD MODELS</div>
-
-        <p>
-          Import real VEX parts converted to STL, GLB or GLTF.
-        </p>
+        <p>Import real VEX parts converted to STL, GLB or GLTF.</p>
 
         <label for="modelFile" class="import-button">
           ＋ Import 3D model
@@ -96,14 +90,12 @@
           hidden
         >
 
-        <small>
-          STEP files must be converted before importing.
-        </small>
+        <small>STEP files must be converted before importing.</small>
       </div>
 
     </aside>
 
-    <!-- 3D VIEWPORT -->
+    <!-- 3D WORKSPACE -->
     <section class="viewport-panel">
 
       <div class="toolbar">
@@ -173,7 +165,7 @@
 
     </section>
 
-    <!-- RIGHT INSPECTOR -->
+    <!-- INSPECTOR -->
     <aside class="inspector">
 
       <div class="panel-heading">
@@ -219,7 +211,6 @@
         </div>
 
         <label class="field-label">PART COLOR</label>
-
         <input
           id="partColor"
           type="color"
@@ -234,7 +225,6 @@
       </div>
 
       <div class="tree-section">
-
         <div class="tree-heading">
           <span class="eyebrow">ASSEMBLY</span>
           <span id="treeCount">0 PARTS</span>
@@ -245,14 +235,12 @@
             Your assembly will appear here.
           </div>
         </div>
-
       </div>
 
     </aside>
 
   </main>
 
-  <!-- Main JavaScript -->
   <script type="module" src="script.js"></script>
 
 </body>
